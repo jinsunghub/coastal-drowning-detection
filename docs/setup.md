@@ -1,0 +1,51 @@
+# 설치와 실행
+
+## 모델 없이 시연하기
+
+Python 3.12 환경에서 프로젝트 최상위 폴더를 열고 실행한다. 아래는 Windows PowerShell 예시다.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install numpy scipy opencv-python "Pillow>=11" av
+.\.venv\Scripts\python.exe scripts/demo.py --media
+```
+
+합성 궤적 세 개에 상태 분석기를 적용한다. 첫 대상의 관측이 반복해서 끊기며 48번째 인덱스(4.8초)에 익수 의심 상태로 바뀐다. `outputs/demo`에 시연용 GIF, MP4, 정지 화면이 생긴다. 이 데모에는 카메라 입력, 모델 추론, 외부 요청이 없다.
+
+## 두 모델로 본인 영상 분석하기
+
+Windows, Python 3.12, PyTorch 2.6.0과 CUDA 12.4 환경에서 확인했다. [PyTorch 설치 안내](https://pytorch.org/get-started/previous-versions/)에서 장치에 맞는 패키지를 확인한다.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+### 가중치
+
+공식 배포 파일을 아래 이름으로 저장한다. [두 모델의 출처와 이용 조건](../NOTICE.md)을 확인한다. 실행기는 로드 전에 SHA-256이 일치하는지 검사한다. 현재 배포본의 해시가 다르면 동일 버전인지 먼저 확인한다.
+
+| 모델 | 내려받을 파일 | 로컬 경로 |
+|---|---|---|
+| [Ultralytics YOLO26x](https://docs.ultralytics.com/models/yolo26/) | yolo26x.pt | checkpoints/coco_yolo26x.pt |
+| [SeaDronesSee RF-DETR Medium](https://huggingface.co/dronefreak/seadronessee-rfdetr-medium/tree/main) | checkpoint_best_total.pth | checkpoints/seadronessee_rfdetr_medium.pth |
+
+### 실행
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run.py --video data/beach.mp4 --out outputs/first
+```
+
+- 영상은 사용 권한이 있는 파일을 직접 준비한다. 파일의 원본 프레임률로 처리하며 매 실행마다 새 출력 폴더를 지정한다.
+- 수역은 기본적으로 자동 추정한다. 카메라 시점에 맞게 [예시](../configs/water.example.json)의 원본 픽셀 좌표를 바꾸고 `--water configs/water.example.json`으로 직접 지정할 수 있다. 예시는 1280×720 기준이다. 깊은 수역을 별도로 정의했다면 `--deep-water 경로`를 사용한다.
+- 다른 위치에 가중치가 있으면 `--weights 폴더`, 영상 저장을 생략하려면 `--no-render`를 추가한다. CPU 실행 옵션은 `--device cpu`다.
+- `beach_states.json`은 사람별 상태와 경보 시점, `beach_monitor.mp4`는 표시 영상, `comparison.mp4`는 원본과 표시 영상 비교다. `run.json`에는 모델 로딩과 프로세스 시작을 포함한 단계별 경과 시간이 남는다.
+
+### 선택 기능 · Gemini
+
+기본 모드는 로컬에서 경보 후보를 표시한다. `--gemini`를 붙이면 Gemini에 후보별 영상, 맥락 이미지와 궤적 요약을 전송하고 비용이 발생할 수 있다. 전송이 허용된 자료만 사용한다. 키는 환경 변수 `GEMINI_API_KEY`로 전달하고 저장소에 기록하지 않는다.
+
+기본 상한은 검토 사건 12건, 기본 판정은 1표다. 예를 들어 `--gemini --max-reviews 2 --votes 3`은 최대 두 사건을 검토하고 조건을 충족할 때 사건당 최대 세 표를 사용한다. 통신 재시도 때문에 실제 요청 수는 달라질 수 있다. 판정 파일과 추출 영상은 결과 폴더에만 보관한다.
+
+[실험 기록](experiments.md)은 균등 8fps로 별도 재평가한 결과다. 이 실행기의 원본 프레임률 처리와 표본 시점이 다르다.

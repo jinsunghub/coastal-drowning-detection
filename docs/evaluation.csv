@@ -1,0 +1,13 @@
+configuration,clip,frames,victim_detection_frames,candidates,max_victim_observations,alerts,victim_alert
+archive,ns1,128,63,24,9,1,True
+archive,ns2,72,68,1,11,1,True
+archive,wai,240,,1,,0,
+archive,song,160,,9,,1,
+m640-whole,ns1,128,56,34,6,1,True
+m640-whole,ns2,72,67,1,4,0,False
+m640-whole,wai,240,,2,,0,
+m640-whole,song,160,,8,,0,
+mt-mix,ns1,128,63,24,0,1,False
+mt-mix,ns2,72,68,1,4,0,False
+mt-mix,wai,240,,2,,0,
+mt-mix,song,160,,11,,1,
