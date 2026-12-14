@@ -12,7 +12,7 @@ py -3.12 -m venv .venv
 
 합성 궤적 세 개에 상태 분석기를 적용한다. 첫 대상의 관측이 반복해서 끊기며 48번째 인덱스(4.8초)에 익수 의심 상태로 바뀐다. `outputs/demo`에 시연용 GIF, MP4, 정지 화면이 생긴다. 이 데모에는 카메라 입력, 모델 추론, 외부 요청이 없다.
 
-## 두 모델로 본인 영상 분석하기
+## 실영상 분석 환경 설정
 
 Windows, Python 3.12, PyTorch 2.6.0과 CUDA 12.4 환경에서 확인했다. [PyTorch 설치 안내](https://pytorch.org/get-started/previous-versions/)에서 장치에 맞는 패키지를 확인한다.
 
@@ -31,7 +31,20 @@ Windows, Python 3.12, PyTorch 2.6.0과 CUDA 12.4 환경에서 확인했다. [PyT
 | [Ultralytics YOLO26x](https://docs.ultralytics.com/models/yolo26/) | yolo26x.pt | checkpoints/coco_yolo26x.pt |
 | [SeaDronesSee RF-DETR Medium](https://huggingface.co/dronefreak/seadronessee-rfdetr-medium/tree/main) | checkpoint_best_total.pth | checkpoints/seadronessee_rfdetr_medium.pth |
 
-### 실행
+### 수역 집중 실험 C1
+
+RF-DETR 가중치 한 개를 준비한다. 위 패키지는 모두 설치한다. 기본 실행은 자동 수역 추정과 로컬 후보 생성까지 진행하며 외부 전송은 없다.
+
+```powershell
+.\.venv\Scripts\python.exe -B scripts/c1.py --video data/beach.mp4 --out outputs/c1
+```
+
+- 카메라별로 보정한 경우 `--water configs/water.example.json`과 동일한 형식의 `--deep-water 경로`를 지원한다. 자동 수역은 깊은 물 경계를 별도로 추정하지 않는다.
+- 실제 검토를 하려면 전송 권한이 있는 영상에 한해 환경 변수 `GEMINI_API_KEY`를 설정하고 새 출력 폴더로 `--gemini --max-reviews 5`를 추가한다. 이 예에서는 후보 5건까지 각각 최대 3회 유료 요청한다. 후보 영상과 장면 맥락이 전송된다. 미검토·실패 건은 확정 경보로 처리하지 않는다.
+- `run.json`에 입력 장수, 시간, 요청 수, 미검토 건수가 남는다. `states.json`과 `monitor.mp4`로 전체 상태를 확인한다. `--no-render`로 저장을 생략할 수 있다. `rois`와 출력 기록은 로컬 보관한다.
+- GPU 최적화는 위 버전의 내부 전처리 API에 의존한다. `--device cpu`는 표준 RF-DETR 경로를 이용한다.
+
+### 기존 2모델 실행
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/run.py --video data/beach.mp4 --out outputs/first
