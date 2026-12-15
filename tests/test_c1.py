@@ -37,6 +37,22 @@ def test_small_swimmers_is_opt_in_and_keeps_weak_matches(tmp_path):
     assert len(tracks)==1 and tracks[0]['observations'][-1]['is_observed']
     assert small.step(4,.5,[dict(bbox_xyxy=[95,65,105,75],score=.089)])[0]==[]
 
+@pytest.mark.parametrize('return_size,expected_ids', [((22,13),[1,2]), ((8,8),[1])])
+def test_small_swimmer_reappears_after_23_missing_frames(return_size,expected_ids):
+    meta=dict(width=320,height=180,fps=8,num_frames=80,filename='dive.mp4',path='dive.mp4')
+    water=[[0,0],[319,0],[319,179],[0,179]]
+    monitor=c1.Monitor(meta,water,None,small_swimmers=True)
+    for i in range(80):
+        boxes=[]
+        if 27<=i<=36 or i>=60:
+            w,h=(8,8) if i<=36 else return_size
+            boxes=[dict(bbox_xyxy=[100,70,100+w,70+h],score=.09 if i==36 else .14)]
+        monitor.step(i,i/8,boxes)
+        if i in (63,79):  # first confirmed return and a later snapshot
+            tracks=monitor.tracks['tracks']
+            assert [t['track_id'] for t in tracks]==expected_ids
+            assert sum(t['total_hits'] for t in tracks)==10+i-59
+
 @pytest.mark.parametrize('extra',[[],['--small-swimmers']])
 def test_empty_scene_keeps_every_frame(tmp_path,monkeypatch,extra):
     vid=tmp_path/'test.avi'

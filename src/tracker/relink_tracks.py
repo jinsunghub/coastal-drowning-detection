@@ -84,6 +84,12 @@ def endpoint_histograms(video_path, metadata, requests):
     return histograms
 
 
+def unreliable_water_link(history_sec, missing_sec, size_a, size_b):
+    """Use only the preceding fragment and the first returning box."""
+    return (history_sec < 1.5 and missing_sec >= 2.5
+            and max(size_a, size_b) > 2 * min(size_a, size_b))
+
+
 def relink(data, *, polygon=None, shore_buffer_px=50., video=None, water_max_gap_sec=3.5,
            land_max_gap_sec=1.2, min_hist_corr=.45):
     if (not all(isfinite(x) and x >= 0 for x in (shore_buffer_px, water_max_gap_sec, land_max_gap_sec))
@@ -126,6 +132,11 @@ def relink(data, *, polygon=None, shore_buffer_px=50., video=None, water_max_gap
             distance = dist(a["center_xy"], b["center_xy"])
             if not compatible or gap > limit+1e-8 or distance > radius or limit == 0:
                 continue
+            if wet and a["matched_stage"] == "low":
+                # The existing gap limit counts endpoint spacing, including the return frame.
+                missing_sec = (b["frame_idx"] - a["frame_idx"] - 1) / fps
+                if unreliable_water_link(before["duration_sec"], missing_sec, size_a, size_b):
+                    continue
             appearance = video is not None and not wet and min(*a["wh"], *b["wh"]) >= 10
             if appearance:
                 requests[a["frame_idx"]][a_id,"end"] = a["bbox_xyxy"]

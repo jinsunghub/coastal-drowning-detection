@@ -47,6 +47,33 @@ def test_two_dives_restore_alert_and_preserve_observations():
     assert alert["track_id"] == track["track_id"] and 49 <= alert["first_alert_frame"] < 69
 
 
+@pytest.mark.parametrize("hits,missing,first,second,score,merge", [
+    (10, 25, 10, 23, .15, False),  # 2.5 s missing, short history, abrupt growth
+    (10, 25, 23, 10, .15, False),  # symmetric for shrinkage
+    (10, 24, 10, 23, .15, True),   # endpoint spacing is 2.5 s, absence is only 2.4 s
+    (10, 25, 10, 20, .15, True),   # exactly double
+    (10, 29, 10, 11, .15, True),   # similar scale after a dive
+    (16, 25, 10, 23, .15, True),   # established 1.5 s history
+    (10, 25, 10, 23, .20, True),  # reliable final observation
+])
+def test_water_relink_uses_only_pre_gap_history_and_return_box(hits, missing, first, second, score, merge):
+    def boxes(n, side):
+        return [[dict(det(120, 100), bbox_xyxy=[120, 100, 120+side, 100+side])] for _ in range(n)]
+
+    prefix = boxes(hits, first) + [[] for _ in range(missing)]
+    prefix[hits-1][0]["score"] = score
+    for length in (1, 20):
+        data = fragments(prefix + boxes(length, second))
+        result = relink(data, polygon=WATER)
+        assert len(result["tracks"]) == (1 if merge else 2)
+        if merge:
+            track, = result["tracks"]
+            assert track["total_hits"] == hits + length
+            assert track["total_missed"] == missing
+        else:
+            assert result["tracks"] == data["tracks"]
+
+
 def test_overlapping_neighbours_stay_distinct():
     data = fragments([[det(30),det(44)] for _ in range(12)])
     assert len(data["tracks"]) == 2
