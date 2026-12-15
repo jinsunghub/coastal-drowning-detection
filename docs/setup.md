@@ -62,6 +62,16 @@ RF-DETR 가중치 한 개를 준비한다. 위 패키지는 모두 설치한다.
 
 점수가 낮은 후보가 늘면서 오경보가 증가할 수 있다. 위 명령은 Gemini에 영상을 보내지 않으며, 검토 후 경보 결과는 별도로 `--gemini`를 켰을 때만 확인할 수 있다.
 
+#### 실시간 관제 대시보드
+
+CUDA와 위 RF-DETR 가중치를 준비한다. YouTube 라이브를 사용할 때만 `python -m pip install -U yt-dlp`를 같은 가상환경에서 실행한다.
+
+```powershell
+.\.venv\Scripts\python.exe -B scripts/live_dashboard.py --weights checkpoints --alerts-dir outputs/live_dashboard/alerts
+```
+
+[로컬 대시보드](http://127.0.0.1:8765)에서 프리셋을 고르거나 YouTube 라이브·RTSP·HLS 주소, 웹캠 번호(`0`), 로컬 영상 경로를 입력하고 **관제 시작**을 누른다. `--autostart demo`를 추가하면 저장소의 합성 영상 `assets/demo.mp4`로 시작한다. Gemini 검토는 기본으로 꺼져 있다. 전송 권한이 있는 영상에 한해 `GEMINI_API_KEY`를 설정하고 검토를 켜면 후보 영상과 주변 이미지가 전송되며 비용이 발생할 수 있다.
+
 ### 기존 2모델 실행
 
 ```powershell
