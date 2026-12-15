@@ -40,6 +40,8 @@ def cli(argv=None):
     p.add_argument('--deep-water',type=Path)
     p.add_argument('--device',default='cuda:0')
     p.add_argument('--step',type=int,help='Default is nearest integer stride to 8 FPS')
+    p.add_argument('--small-swimmers',action='store_true',
+                   help='Use the experimental distant-swimmer thresholds. May increase false alerts.')
     p.add_argument('--gemini',action='store_true',help='Upload review clips and context to Gemini. Charges apply.')
     p.add_argument('--max-reviews',type=int,default=32,help='Limit on candidates, up to three votes per candidate.')
     p.add_argument('--no-render',action='store_true')
@@ -57,11 +59,11 @@ def water_for(path,water=None):
     poly,ratio,fallback=estimate(samples,w,h,12)
     return dict(polygon=poly,method='automatic',water_area_ratio=float(ratio),fallback=bool(fallback))
 
-def init_gpu(checkpoint,device):
+def init_gpu(checkpoint,device,score_thr):
     os.environ.pop('GEMINI_API_KEY',None)
     os.environ.pop('GOOGLE_API_KEY',None)
     import c1_gpu
-    c1_gpu.init(checkpoint,device)
+    c1_gpu.init(checkpoint,device,score_thr=score_thr)
 
 def predict(frame):
     from c1_gpu import predict as rf
@@ -92,13 +94,15 @@ def review(item,path,height):
                 label=result.get('final_label') if complete else None)
 
 class Monitor:
-    def __init__(self,meta,water,deep):
+    def __init__(self,meta,water,deep,*,small_swimmers=False):
         self.meta=meta
         self.fps=meta['fps']
         self.water,self.deep=water,deep
-        self.tracker=OnlineTracker(meta,Config(max_age=max(1,round(self.fps))))
+        tracking=dict(high_thresh=.11,low_thresh=.09) if small_swimmers else {}
+        fusion=dict(water_score_thr=.09,center_dist_px=12.) if small_swimmers else {}
+        self.tracker=OnlineTracker(meta,Config(max_age=max(1,round(self.fps)),**tracking))
         self.state=beach_states.OnlineBeachStateAnalyzer(water,deep_polygon=deep)
-        self.args=beach_fusion.default_fusion_args(max_water_specialist_area_ratio=.025)
+        self.args=beach_fusion.default_fusion_args(max_water_specialist_area_ratio=.025,**fusion)
         self.edges=beach_fusion.interior_tile_edges(meta['width'],meta['height'])
         self.contour=np.asarray(water,np.float32)
         self.seen=set()
@@ -187,12 +191,14 @@ def run(args,cache=None):
             raise ValueError('Cached frames do not match source indices')
         h,w=int(cap.get(4)),int(cap.get(3))
         m=dict(width=w,height=h,num_frames=len(indices),fps=fps/step,filename=video.name,path=str(video))
-        monitor=Monitor(m,water['polygon'],deep)
+        monitor=Monitor(m,water['polygon'],deep,small_swimmers=args.small_swimmers)
         stream=stack.enter_context((dest/'detections.jsonl').open('w',encoding='utf8'))
         reviewer=stack.enter_context(ThreadPoolExecutor(max_workers=3))
         if cache is None:
             import multiprocessing
-            pool=stack.enter_context(ProcessPoolExecutor(1,initializer=init_gpu,initargs=(weight,args.device),
+            # Decode at the same cutoff as fusion so low-score boxes reach the tracker.
+            pool=stack.enter_context(ProcessPoolExecutor(1,initializer=init_gpu,
+                                                       initargs=(weight,args.device,monitor.args.water_score_thr),
                                                        mp_context=multiprocessing.get_context('spawn')))
             pool.submit(predict,np.zeros((h,w,3),np.uint8)).result()
         pending=deque()
@@ -252,6 +258,10 @@ def run(args,cache=None):
         alerts=[k for k,v in decisions.items() if v.get('label')=='drowning_suspect'],
         local_s=local,analysis_with_reviews_s=elapsed,wall_with_setup_and_render_s=clock()-start,
         displayed=result['summary']['alert_tracks'])
+    if args.small_swimmers:
+        summary['detection_profile']=dict(score_thr=monitor.args.water_score_thr,
+            high_thresh=monitor.tracker.cfg.high_thresh,low_thresh=monitor.tracker.cfg.low_thresh,
+            center_dist_px=monitor.args.center_dist_px)
     write(dest/'run.json',summary)
     print(json.dumps(summary),flush=True)
     return summary

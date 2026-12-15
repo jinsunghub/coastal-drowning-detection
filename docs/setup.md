@@ -46,6 +46,22 @@ RF-DETR 가중치 한 개를 준비한다. 위 패키지는 모두 설치한다.
 - `run.json`에 입력 장수, 시간, 요청 수, 미검토 건수가 남는다. `states.json`과 `monitor.mp4`로 전체 상태를 확인한다. `--no-render`로 저장을 생략할 수 있다. `rois`와 출력 기록은 로컬 보관한다.
 - GPU 최적화는 위 버전의 내부 전처리 API에 의존한다. `--device cpu`는 표준 RF-DETR 경로를 이용한다.
 
+#### 원거리 수영자 실험 · `--small-swimmers`
+
+```powershell
+.\.venv\Scripts\python.exe -B scripts/c1.py --video data/beach.mp4 --small-swimmers --out outputs/c1-small
+```
+
+| 설정 | 기본 C1 | `--small-swimmers` |
+|---|---:|---:|
+| RF-DETR 및 수역 박스 점수 하한 | 0.15 | 0.09 |
+| 추적 1차 / 2차 점수 기준 | 0.20 / 0.12 | 0.11 / 0.09 |
+| 박스 통합 시 중심 거리 기준 | 18px | 12px |
+
+송정 실험에서는 수역을 16장으로 한 번 추정했다. 같은 영상에서 설정만 비교하려면 두 실행 모두 `--water`를 생략하거나 동일한 수역 파일을 지정한다. 적용한 원거리 설정은 `run.json`의 `detection_profile`에서 확인할 수 있다.
+
+점수가 낮은 후보가 늘면서 오경보가 증가할 수 있다. 위 명령은 Gemini에 영상을 보내지 않으며, 검토 후 경보 결과는 별도로 `--gemini`를 켰을 때만 확인할 수 있다.
+
 ### 기존 2모델 실행
 
 ```powershell

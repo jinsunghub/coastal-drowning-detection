@@ -28,7 +28,7 @@ class Fast:
             for start in range(0,len(self.bounds),self.batch):
                 tile=self.bounds[start:start+self.batch]
                 p=core._prepare_batch(self.model._prediction_context,
-                    [np.ascontiguousarray(frame[y:v,x:u,::-1]) for x,y,u,v in tile],.15,None,None,False,None)
+                    [np.ascontiguousarray(frame[y:v,x:u,::-1]) for x,y,u,v in tile],self.runner.score_thr,None,None,False,None)
                 self.parts.append((tile,p))
             ctx=p.context
             self.mean,self.std=core._normalization_tensors(tuple(ctx.means),tuple(ctx.stds),torch.float32,ctx.device)
@@ -51,11 +51,11 @@ class Fast:
         for i,d in enumerate(dets):d['det_id']=i
         return hard_nms(dets,.45,0.)
 
-def init(checkpoint,device):
+def init(checkpoint,device,score_thr=.15):
     global instance
     os.environ.pop('GEMINI_API_KEY',None)
     cv2.setNumThreads(1)
-    runner=RfdetrSahiBackend(checkpoint,device=device,score_thr=.15,allow_classes=['swimmer'])
+    runner=RfdetrSahiBackend(checkpoint,device=device,score_thr=score_thr,allow_classes=['swimmer'])
     if device.startswith('cuda'):
         torch.cuda.set_device(device)
         instance=Fast(runner,runner.model.inference(compile=False,dtype=torch.float32),4)

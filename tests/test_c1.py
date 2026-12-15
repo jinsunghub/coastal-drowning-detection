@@ -15,7 +15,30 @@ def test_cli_gates(tmp_path,monkeypatch):
     for opts in [['--gemini'],['--max-reviews','0'],['--step','0'],['--out',str(tmp_path)]]:
         with pytest.raises(SystemExit):c1.cli(args+opts)
 
-def test_empty_scene_keeps_every_frame(tmp_path,monkeypatch):
+def test_small_swimmers_is_opt_in_and_keeps_weak_matches(tmp_path):
+    args=['--video','test.mp4','--out',str(tmp_path/'out')]
+    assert not c1.cli(args).small_swimmers
+    opts=c1.cli(args+['--small-swimmers'])
+    assert opts.small_swimmers and not opts.gemini and opts.water is None
+    meta=dict(width=320,height=180,fps=8,num_frames=10)
+    water=[[0,0],[319,0],[319,179],[0,179]]
+    small=c1.Monitor(meta,water,None,small_swimmers=opts.small_swimmers)
+    normal=c1.Monitor(meta,water,None)
+    assert (normal.args.water_score_thr,normal.args.center_dist_px)==(.15,18.)
+    assert (normal.tracker.cfg.high_thresh,normal.tracker.cfg.low_thresh)==(.20,.12)
+    assert (small.args.water_score_thr,small.args.center_dist_px)==(.09,12.)
+    assert (small.tracker.cfg.high_thresh,small.tracker.cfg.low_thresh)==(.11,.09)
+    # Three hits confirm a track. A weak fourth observation can then keep it alive.
+    for i,score in enumerate([.11,.11,.11,.09]):
+        boxes=[dict(bbox_xyxy=[95,65,105,75],score=score)]
+        assert normal.step(i,i/8,boxes)[0]==[]
+        assert len(small.step(i,i/8,boxes)[0])==1
+    tracks=small.tracker.snapshot_tracks()
+    assert len(tracks)==1 and tracks[0]['observations'][-1]['is_observed']
+    assert small.step(4,.5,[dict(bbox_xyxy=[95,65,105,75],score=.089)])[0]==[]
+
+@pytest.mark.parametrize('extra',[[],['--small-swimmers']])
+def test_empty_scene_keeps_every_frame(tmp_path,monkeypatch,extra):
     vid=tmp_path/'test.avi'
     writer=cv2.VideoWriter(str(vid),cv2.VideoWriter_fourcc(*'MJPG'),24,(320,180))
     for _ in range(30):writer.write(np.zeros((180,320,3),np.uint8))
@@ -23,9 +46,14 @@ def test_empty_scene_keeps_every_frame(tmp_path,monkeypatch):
     roi=tmp_path/'poly.json'
     roi.write_text(json.dumps({'polygon':[[0,0],[319,0],[319,179],[0,179]]}))
     dest=tmp_path/'out'
-    args=c1.cli(['--video',str(vid),'--water',str(roi),'--out',str(dest)])
+    args=c1.cli(['--video',str(vid),'--water',str(roi),'--out',str(dest),*extra])
     monkeypatch.setattr(c1,'review',lambda *a:pytest.fail('Unexpected API request'))
     data=c1.run(args,dict(raw=[[]]*10,indices=list(range(0,30,3))))
+    assert data['water_method']=='provided'
+    if extra:
+        assert data['detection_profile']==dict(score_thr=.09,high_thresh=.11,low_thresh=.09,center_dist_px=12.)
+    else:
+        assert 'detection_profile' not in data
     assert data['api_requests']==data['pending']==0
     assert data['frames']==10 and data['alerts']==data['displayed']==[]
     cap=cv2.VideoCapture(str(dest/'monitor.mp4'))
