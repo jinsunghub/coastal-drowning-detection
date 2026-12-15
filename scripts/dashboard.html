@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>COASTAL AI GUARD · C1 실시간 관제 대시보드</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --wade: #facc15;
+      --swim: #38bdf8;
+      --check: #fb923c;
+      --alert: #ef4444;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.3px;
+    }
+    .status-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #1e293b;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      text-transform: uppercase;
+    }
+    .status-pill.live { background: rgba(34,197,94,0.16); color: #4ade80; border-color: rgba(34,197,94,0.5); }
+    .status-pill.alert { background: rgba(239,68,68,0.22); color: #f87171; border-color: #ef4444; animation: pulse 1s infinite; }
+    .status-pill.starting { background: rgba(56,189,248,0.18); color: #38bdf8; border-color: rgba(56,189,248,0.5); }
+    .status-pill.error { background: rgba(239,68,68,0.18); color: #fca5a5; border-color: #ef4444; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    select, input:not([type="checkbox"]) {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12.5px;
+      outline: none;
+    }
+    select:focus, input:focus { border-color: var(--accent); }
+    .url-input { width: min(310px, 90vw); }
+    .chk-label {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 7px 13px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: filter 0.15s;
+    }
+    button:hover { filter: brightness(1.1); }
+    .btn-primary { background: #0284c7; color: #fff; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+    .btn-ack { background: #ef4444; color: #fff; padding: 5px 10px; font-size: 12px; }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 390px;
+      gap: 14px;
+      padding: 14px;
+      min-height: 0;
+    }
+    @media (max-width: 1080px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .video-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .alert-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid #ef4444;
+      border-radius: 8px;
+      padding: 10px 14px;
+    }
+    .alert-banner.visible { display: flex; }
+    .alert-banner strong { color: #fca5a5; font-size: 14px; }
+
+    .viewport-card {
+      position: relative;
+      background: #020617;
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 420px;
+      max-height: calc(100vh - 200px);
+    }
+    .viewport-card.alarm {
+      border-color: #ef4444;
+      box-shadow: 0 0 24px rgba(239, 68, 68, 0.45);
+    }
+    .viewport-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      max-height: calc(100vh - 205px);
+    }
+
+    .telemetry-bar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .telemetry-bar span b { color: var(--text); font-weight: 600; margin-left: 4px; }
+
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 6px;
+      text-align: center;
+    }
+    .kpi .lbl { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+    .kpi .val { font-size: 19px; font-weight: 700; margin-top: 2px; }
+    .kpi.wade .val { color: var(--wade); }
+    .kpi.swim .val { color: var(--swim); }
+    .kpi.check .val { color: var(--check); }
+    .kpi.alert .val { color: var(--alert); }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #cbd5e1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .card-body {
+      padding: 8px 10px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .alerts-card { max-height: 280px; }
+    .logs-card { flex: 1; min-height: 180px; max-height: 360px; }
+
+    .alert-item {
+      display: grid;
+      grid-template-columns: 88px 1fr;
+      gap: 8px;
+      background: var(--panel-2);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      border-radius: 7px;
+      padding: 7px;
+      align-items: center;
+    }
+    .alert-item.acked { border-color: var(--border); opacity: 0.78; }
+    .alert-item img {
+      width: 88px;
+      height: 54px;
+      object-fit: cover;
+      border-radius: 4px;
+      cursor: pointer;
+      border: 1px solid var(--border);
+    }
+    .alert-meta { font-size: 11.5px; line-height: 1.4; }
+    .alert-meta .title { font-weight: 700; color: #fca5a5; }
+    .alert-meta .sub { color: var(--muted); }
+
+    .log-row {
+      font-size: 11.5px;
+      line-height: 1.4;
+      padding: 4px 6px;
+      border-radius: 4px;
+      background: rgba(15, 23, 42, 0.65);
+      border-left: 3px solid var(--border);
+    }
+    .log-row.alert { border-left-color: var(--alert); background: rgba(239, 68, 68, 0.12); color: #fecaca; }
+    .log-row.vlm { border-left-color: var(--check); }
+    .log-row.error { border-left-color: var(--alert); color: #fca5a5; }
+    .log-row .ts { color: var(--muted); margin-right: 6px; font-family: monospace; }
+    .empty { font-size: 12px; color: var(--muted); padding: 10px 4px; text-align: center; }
+
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.85);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal.open { display: flex; }
+    .modal img { max-width: 92vw; max-height: 88vh; border-radius: 8px; border: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>COASTAL AI GUARD · C1 LIVE</span>
+      <span id="statusPill" class="status-pill">STANDBY</span>
+      <span id="gpuCap" style="font-size:11px;font-weight:400;color:var(--muted);"></span>
+    </div>
+    <div class="controls">
+      <select id="presetSelect" title="실시간 CCTV / 테스트 프리셋"></select>
+      <input id="customUrl" class="url-input" type="text" autocomplete="off" aria-label="직접 입력 (프리셋보다 우선)" title="직접 입력하면 프리셋 대신 사용합니다. 상대 경로는 저장소 기준입니다." placeholder="YouTube / RTSP / HLS / 웹캠(0) / 영상 경로" />
+      <label class="chk-label"><input id="smallSwimmers" type="checkbox" /> 원거리 수영자</label>
+      <label class="chk-label" title="의심 대상(CHECK) 발생 시 백그라운드에서 Gemini API로 2차 검증"><input id="enableGemini" type="checkbox" /> 🤖 Gemini VLM 검증</label>
+      <input id="maxReviews" type="number" min="1" max="100" value="24" aria-label="검토 후보 상한" title="실행당 최대 검토 후보 수 (1~100)" style="width:52px;text-align:center;" />
+      <label class="chk-label"><input id="loop" type="checkbox" checked /> 영상 반복</label>
+      <button id="startBtn" class="btn-primary">▶ 관제 시작</button>
+      <button id="stopBtn" class="btn-danger">■ 중지</button>
+      <button id="muteBtn" class="btn-ghost" title="경보음 전환">🔊 경보음 ON</button>
+    </div>
+    <span id="requestError" role="alert" style="color:#fca5a5"></span>
+  </header>
+
+  <main>
+    <section class="video-section">
+      <div id="alertBanner" class="alert-banner">
+        <div>
+          <strong>🚨 익수 의심 경보 발생!</strong>
+          <span id="bannerDetail" style="font-size:12.5px;margin-left:8px;color:#fecaca;"></span>
+        </div>
+        <button id="bannerAckBtn" class="btn-ack">관제 확인 (ACK)</button>
+      </div>
+
+      <div id="viewportCard" class="viewport-card">
+        <img id="liveImg" src="/stream.mjpg" alt="Live CCTV Stream" />
+      </div>
+
+      <div class="telemetry-bar">
+        <span>채널:<b id="tSource">-</b></span>
+        <span>모드:<b id="tMode">-</b></span>
+        <span>처리 속도:<b id="tFps">0.0 FPS</b></span>
+        <span>탐지 시간:<b id="tMs">0.0 ms</b></span>
+        <span>영상 시각:<b id="tTime">0.00 s</b></span>
+        <span>프레임:<b id="tFrame">0</b></span>
+        <span>드롭:<b id="tDrop">0</b></span>
+        <span>VLM 검토:<b id="tVlm">0/24</b></span>
+        <span>수역:<b id="tWater">-</b></span>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="kpi-grid">
+        <div class="kpi"><div class="lbl">수역 전체</div><div class="val" id="kWater">0</div></div>
+        <div class="kpi wade"><div class="lbl">WADE</div><div class="val" id="kWade">0</div></div>
+        <div class="kpi swim"><div class="lbl">SWIM</div><div class="val" id="kSwim">0</div></div>
+        <div class="kpi check"><div class="lbl">CHECK</div><div class="val" id="kCheck">0</div></div>
+        <div class="kpi alert"><div class="lbl">ALERT</div><div class="val" id="kAlert">0</div></div>
+      </div>
+
+      <div class="card alerts-card">
+        <div class="card-header">
+          <span>경보 이력 & 스냅샷</span>
+          <span id="alertCountBadge" style="font-size:11px;color:var(--muted);">0건</span>
+        </div>
+        <div id="alertsList" class="card-body">
+          <div class="empty">아직 발생한 경보가 없습니다.</div>
+        </div>
+      </div>
+
+      <div class="card logs-card">
+        <div class="card-header">
+          <span>실시간 VLM 검토 & 관제 로그</span>
+          <span id="updatedAt" style="font-size:11px;color:var(--muted);">--:--:--</span>
+        </div>
+        <div id="logsList" class="card-body">
+          <div class="empty">이벤트 대기 중...</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="imgModal" class="modal" onclick="this.classList.remove('open')">
+    <img id="modalImg" src="" alt="Alert Snapshot" />
+  </div>
+
+  <script>
+    let presets = [];
+    let muted = false;
+    let lastAlertCount = 0;
+    let latestUnackedId = null;
+
+    function playAlarmBeep() {
+      if (muted) return;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        osc.frequency.setValueAtTime(660, ctx.currentTime + 0.14);
+        gain.gain.setValueAtTime(0.12, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.onended = () => ctx.close();
+        osc.start();
+        osc.stop(ctx.currentTime + 0.36);
+      } catch (e) {}
+    }
+
+    async function loadPresets() {
+      const res = await fetch("/api/presets");
+      const data = await res.json();
+      presets = data.presets || [];
+      const sel = document.getElementById("presetSelect");
+      sel.innerHTML = "";
+      for (const p of presets) {
+        const opt = document.createElement("option");
+        opt.value = p.id;
+        opt.textContent = p.ready ? p.name : `${p.name} (파일 없음)`;
+        opt.disabled = !p.ready;
+        opt.title = p.description;
+        sel.appendChild(opt);
+      }
+      const cap = data.capabilities || {};
+      const gpuTxt = cap.cuda_available ? `GPU: ${cap.gpu_name || "CUDA"}` : "GPU 미감지 (CUDA 필요)";
+      document.getElementById("gpuCap").textContent = cap.checkpoint_available
+        ? gpuTxt : gpuTxt + " · RF-DETR 가중치 없음";
+      const gemini = document.getElementById("enableGemini");
+      gemini.disabled = !cap.gemini_key_set;
+      gemini.checked = false;
+      if (gemini.disabled) gemini.parentElement.title = "GEMINI_API_KEY 미설정";
+      syncPresetOptions();
+    }
+
+    function syncPresetOptions() {
+      const id = document.getElementById("presetSelect").value;
+      const found = presets.find(x => x.id === id);
+      if (found) {
+        document.getElementById("smallSwimmers").checked = !!found.small_swimmers;
+      }
+    }
+
+    document.getElementById("presetSelect").addEventListener("change", syncPresetOptions);
+
+    document.getElementById("muteBtn").addEventListener("click", () => {
+      muted = !muted;
+      document.getElementById("muteBtn").textContent = muted ? "🔇 음소거" : "🔊 경보음 ON";
+    });
+
+    async function post(path, body = {}) {
+      const error = document.getElementById("requestError");
+      error.textContent = "";
+      try {
+        const res = await fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        renderState(data);
+      } catch (err) {
+        error.textContent = err.message;
+      }
+    }
+
+    document.getElementById("startBtn").addEventListener("click", async () => {
+      const customUrl = document.getElementById("customUrl").value.trim();
+      if (!document.getElementById("maxReviews").reportValidity()) return;
+      const payload = {
+        preset_id: customUrl ? null : document.getElementById("presetSelect").value,
+        source: customUrl,
+        small_swimmers: document.getElementById("smallSwimmers").checked,
+        enable_gemini: document.getElementById("enableGemini").checked,
+        max_reviews: Number(document.getElementById("maxReviews").value) || 24,
+        loop: document.getElementById("loop").checked,
+      };
+      if (payload.enable_gemini && !window.confirm(
+        "검토할 영상 클립과 주변 이미지가 Gemini에 전송됩니다. 유료 요청이 발생할 수 있습니다. 계속하시겠습니까?"
+      )) return;
+      await post("/api/start", payload);
+    });
+
+    document.getElementById("stopBtn").addEventListener("click", async () => {
+      await post("/api/stop");
+    });
+
+    async function ackAlert(id) {
+      await post(`/api/alerts/${encodeURIComponent(id)}/ack`);
+    }
+
+    document.getElementById("bannerAckBtn").addEventListener("click", () => {
+      if (latestUnackedId) ackAlert(latestUnackedId);
+    });
+
+    function openModal(src) {
+      document.getElementById("modalImg").src = src;
+      document.getElementById("imgModal").classList.add("open");
+    }
+
+    function renderState(s) {
+      const pill = document.getElementById("statusPill");
+      const card = document.getElementById("viewportCard");
+      const banner = document.getElementById("alertBanner");
+
+      pill.className = "status-pill";
+      if (s.active_alert) {
+        pill.textContent = "ALERT";
+        pill.classList.add("alert");
+        card.classList.add("alarm");
+      } else if (s.status === "running") {
+        pill.textContent = "LIVE";
+        pill.classList.add("live");
+        card.classList.remove("alarm");
+      } else if (s.status === "starting") {
+        pill.textContent = "STARTING";
+        pill.classList.add("starting");
+        card.classList.remove("alarm");
+      } else if (s.status === "error") {
+        pill.textContent = "ERROR";
+        pill.classList.add("error");
+        card.classList.remove("alarm");
+      } else {
+        pill.textContent = (s.status || "STANDBY").toUpperCase();
+        card.classList.remove("alarm");
+      }
+
+      document.getElementById("tSource").textContent = s.source_label || "-";
+      document.getElementById("tMode").textContent = "실시간 GPU (RF-DETR)";
+      document.getElementById("tFps").textContent = `${Number(s.fps || 0).toFixed(1)} FPS`;
+      document.getElementById("tMs").textContent = `${Number(s.det_ms || 0).toFixed(1)} ms`;
+      document.getElementById("tTime").textContent = `${Number(s.video_sec || 0).toFixed(2)} s`;
+      document.getElementById("tFrame").textContent = `${s.frame_idx}`;
+      document.getElementById("tDrop").textContent = `${s.dropped_frames || 0}`;
+      document.getElementById("tVlm").textContent = s.enable_gemini
+        ? `${s.vlm_calls || 0}/${s.max_reviews || 24} (대기 ${s.vlm_pending || 0})`
+        : "OFF";
+      document.getElementById("tWater").textContent = s.water_method || "-";
+      document.getElementById("updatedAt").textContent = s.updated_at || "--:--:--";
+
+      const c = s.counts || {};
+      document.getElementById("kWater").textContent = c.water_total ?? 0;
+      document.getElementById("kWade").textContent = c.wade ?? 0;
+      document.getElementById("kSwim").textContent = c.swim ?? 0;
+      document.getElementById("kCheck").textContent = c.check ?? 0;
+      document.getElementById("kAlert").textContent = c.alert ?? 0;
+
+      const alerts = s.alerts || [];
+      document.getElementById("alertCountBadge").textContent = `${alerts.length}건`;
+      if (alerts.length > lastAlertCount && s.active_alert) {
+        playAlarmBeep();
+      }
+      lastAlertCount = alerts.length;
+
+      const unacked = alerts.find(a => !a.acknowledged);
+      if (unacked) {
+        latestUnackedId = unacked.id;
+        banner.classList.add("visible");
+        document.getElementById("bannerDetail").textContent =
+          `Track #${unacked.track_id} · 영상 ${unacked.video_sec}s (${unacked.created_at})`;
+      } else {
+        latestUnackedId = null;
+        banner.classList.remove("visible");
+      }
+
+      const alertsEl = document.getElementById("alertsList");
+      if (!alerts.length) {
+        alertsEl.innerHTML = '<div class="empty">아직 발생한 경보가 없습니다.</div>';
+      } else {
+        alertsEl.innerHTML = alerts.map(a => `
+          <div class="alert-item ${a.acknowledged ? "acked" : ""}">
+            <img src="${a.snapshot_url}" alt="Alert #${a.track_id}" onclick="openModal('${a.snapshot_url}')" />
+            <div class="alert-meta">
+              <div class="title">🚨 Track #${a.track_id} · ${a.video_sec}s</div>
+              <div class="sub">${a.reason}</div>
+              <div class="sub" style="margin-top:4px;display:flex;justify-content:space-between;align-items:center;">
+                <span>${a.created_at}</span>
+                ${a.acknowledged
+                  ? `<span style="color:var(--ok);">✓ 확인됨 (${a.ack_at || ""})</span>`
+                  : `<button class="btn-ack" onclick="ackAlert('${a.id}')">ACK</button>`}
+              </div>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      const logs = s.logs || [];
+      const logsEl = document.getElementById("logsList");
+      if (!logs.length) {
+        logsEl.innerHTML = '<div class="empty">이벤트 대기 중...</div>';
+      } else {
+        logsEl.replaceChildren(...logs.slice(0, 40).map(l => {
+          const row = document.createElement("div");
+          row.className = "log-row " + l.level;
+          const ts = document.createElement("span");
+          ts.className = "ts";
+          ts.textContent = "[" + l.time + (l.video_sec == null ? "" : " / " + l.video_sec + "s") + "]";
+          const message = document.createElement("span");
+          message.textContent = l.message;
+          row.append(ts, message);
+          return row;
+        }));
+      }
+    }
+
+    function connectEvents() {
+      const es = new EventSource("/events");
+      es.onmessage = (ev) => {
+        try {
+          renderState(JSON.parse(ev.data));
+        } catch (e) {}
+      };
+      es.onerror = () => {
+        es.close();
+        setTimeout(connectEvents, 1500);
+      };
+    }
+
+    loadPresets().then(() => {
+      fetch("/api/status").then(r => r.json()).then(renderState).catch(() => {});
+      connectEvents();
+    });
+  </script>
+</body>
+</html>
