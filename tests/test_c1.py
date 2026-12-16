@@ -6,14 +6,58 @@ import cv2
 import pytest
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 import c1
+from detector.water_tiles import filter_water_tiles
+from detector.yolo_backend import tile_grid
 
 def test_cli_gates(tmp_path,monkeypatch):
     monkeypatch.delenv('GEMINI_API_KEY',raising=False)
     args=['--video','missing.mp4','--out',str(tmp_path/'new')]
-    assert not c1.cli(args).gemini
-    for opts in [['--gemini'],['--max-reviews','0'],['--step','0'],['--out',str(tmp_path)]]:
+    parsed=c1.cli(args)
+    assert not parsed.gemini
+    assert not parsed.small_swimmers
+    assert parsed.precision=='fp32' and parsed.batch_size==4 and not parsed.no_tile_prune
+    assert c1.cli(args+['--small-swimmers']).small_swimmers
+    custom=c1.cli(args+['--precision','fp16','--batch-size','8','--no-tile-prune'])
+    assert custom.precision=='fp16' and custom.batch_size==8 and custom.no_tile_prune
+    for opts in [['--gemini'],['--max-reviews','0'],['--step','0'],['--batch-size','0'],['--precision','bf16'],['--out',str(tmp_path)]]:
         with pytest.raises(SystemExit):c1.cli(args+opts)
+
+def test_filter_water_tiles_prunes_land_and_keeps_margin():
+    w,h=1280,720
+    bounds=[(0,0,w,h),*tile_grid(w,h,576,.2)]
+    assert filter_water_tiles(bounds,w,h,None)==bounds
+    # Water strictly in the bottom-right region (y >= 500, x >= 650), outside (0,0,576,576)+40px margin
+    water=[[650,500],[1279,500],[1279,719],[650,719]]
+    kept=filter_water_tiles(bounds,w,h,water,margin_px=40)
+    assert kept[0]==(0,0,w,h)
+    assert len(kept)<len(bounds)
+    assert (0,0,576,576) not in kept
+    synthetic=[(0,0,w,h),(0,0,300,300),(660,520,900,700),(635,470,645,490)]
+    pruned=filter_water_tiles(synthetic,w,h,water,margin_px=20)
+    assert (0,0,w,h) in pruned
+    assert (660,520,900,700) in pruned
+    assert (635,470,645,490) in pruned  # within 20px of x=650, y=500
+    assert (0,0,300,300) not in pruned
+
+def test_small_swimmer_continuation():
+    meta=dict(width=1280,height=720,num_frames=16,fps=8)
+    water=[[0,0],[1279,0],[1279,719],[0,719]]
+    def box(score,x=200):
+        return dict(bbox_xyxy=[x,350,x+12,365],score=score,class_name='swimmer',class_id=0)
+    p=c1.SMALL_SWIMMERS
+    weak=(p.high_thresh+p.score_thr)/2
+    monitor=c1.Monitor(meta,water,None,p)
+    for i in range(3):
+        monitor.step(i,i/8,[box(.4)])
+    fused,_=monitor.step(3,3/8,[box(weak),box(weak,500),box(p.score_thr-.01,800)])
+    assert len(fused)==2
+    assert monitor.tracker.count==1
+    assert monitor.tracker.active[0].obs[-1]['matched_stage']=='low'
+    original=c1.Monitor(meta,water,None)
+    assert original.args.water_score_thr==.15 and original.tracker.cfg.high_thresh==.20
+    assert original.step(0,0,[box(.14)])[0]==[]
 
 def test_small_swimmers_is_opt_in_and_keeps_weak_matches(tmp_path):
     args=['--video','test.mp4','--out',str(tmp_path/'out')]
@@ -65,13 +109,12 @@ def test_empty_scene_keeps_every_frame(tmp_path,monkeypatch,extra):
     args=c1.cli(['--video',str(vid),'--water',str(roi),'--out',str(dest),*extra])
     monkeypatch.setattr(c1,'review',lambda *a:pytest.fail('Unexpected API request'))
     data=c1.run(args,dict(raw=[[]]*10,indices=list(range(0,30,3))))
-    assert data['water_method']=='provided'
-    if extra:
-        assert data['detection_profile']==dict(score_thr=.09,high_thresh=.11,low_thresh=.09,center_dist_px=12.)
-    else:
-        assert 'detection_profile' not in data
     assert data['api_requests']==data['pending']==0
     assert data['frames']==10 and data['alerts']==data['displayed']==[]
+    assert data['water_method']=='provided'
+    assert data['detection_profile']==(
+        dict(score_thr=.09,high_thresh=.11,low_thresh=.09,center_dist_px=12.) if extra else
+        dict(score_thr=.15,high_thresh=.20,low_thresh=.12,center_dist_px=18.))
     cap=cv2.VideoCapture(str(dest/'monitor.mp4'))
     assert int(cap.get(7))==10 and cap.get(5)==pytest.approx(8)
     cap.release()
