@@ -22,6 +22,7 @@ from classifier import beach_states
 from classifier.verify_beach_alerts import alert_row
 from classifier.vlm_verifier import VlmRoiVerifier,MIN_BOARD_DOWNGRADE_DIAG_PX
 from c1_media import build_roi_from_memory
+from action_scorer import ActionGate, ActionSample, NoOpActionScorer, load_scorer
 
 MODEL='seadronessee_rfdetr_medium.pth'
 SHA='7cde3dff50f2ea3eec5289308d8de03c5b73852676f365b6f691e3ba3fcae8d1'
@@ -60,11 +61,16 @@ def cli(argv=None):
     p.add_argument('--batch-size',type=int,default=4,help='GPU tile batch size')
     p.add_argument('--no-tile-prune',action='store_true',
                    help='Disable water-ROI tile pruning (evaluate all tiles)')
+    p.add_argument('--action-scorer',metavar='MODULE:FACTORY',
+                   help='Trusted local ActionScorer factory. Disabled by default.')
+    p.add_argument('--action-threshold',type=float,default=.5,
+                   help='Forward scores at or above this threshold (default: 0.5)')
     p.add_argument('--gemini',action='store_true',help='Upload review clips and context to Gemini. Charges apply.')
     p.add_argument('--max-reviews',type=int,default=32,help='Limit on candidates, up to three votes per candidate.')
     p.add_argument('--no-render',action='store_true')
     args=p.parse_args(argv)
     if args.gemini and not os.getenv('GEMINI_API_KEY','').strip():p.error('Set GEMINI_API_KEY before enabling review')
+    if not 0<=args.action_threshold<=1:p.error('Action threshold must be in [0, 1]')
     if args.max_reviews<1 or args.batch_size<1 or (args.step is not None and args.step<1):p.error('Positive limits required')
     if args.out.exists():p.error('Provide a new output path')
     return args
@@ -129,9 +135,13 @@ def _snapshot_candidate_frames(buf,tr,item):
             if frame is not None:snap[fidx]=frame
     return snap
 
-def _prepare_and_review(frame_snap,tr,item,m,video,path,do_review,height,limit_hit):
+def _prepare_candidate(frame_snap,tr,item,m,video,path):
     meta=build_roi_from_memory(frame_snap,tr,item,m,video,path)
     write(path/'track.json',item)
+    return meta
+
+def _prepare_and_review(frame_snap,tr,item,m,video,path,do_review,height,limit_hit):
+    meta=_prepare_candidate(frame_snap,tr,item,m,video,path)
     if do_review:return review(item,meta,height)
     return dict(status='limit' if limit_hit else 'pending',calls=[])
 
@@ -151,9 +161,10 @@ class Monitor:
         self.contour=np.asarray(water,np.float32)
         self.seen=set()
 
-    def step(self,i,ts,boxes):
+    def step(self,i,ts,boxes,*,sspnet_boxes=None):
         m=self.meta
-        fused=beach_fusion.fuse_frame([[]],[boxes],m['width'],m['height'],self.contour,self.args,edges=self.edges)
+        sources=[boxes] if sspnet_boxes is None else [boxes,sspnet_boxes]
+        fused=beach_fusion.fuse_frame([[]],sources,m['width'],m['height'],self.contour,self.args,edges=self.edges)
         self.tracker.step(i,ts,fused)
         last=i+1==m['num_frames']
         if (i+1)%max(1,round(self.fps)) and not last:return fused,[]
@@ -206,9 +217,16 @@ def render(video,dest,states,indices):
             for packet in stream.encode():mux.mux(packet)
     finally:cap.release()
 
-def run(args,cache=None):
+def run(args,cache=None,*,action_scorer=None):
     """cache is an internal test hook for rerunning postprocessing with recorded RF boxes."""
     start=clock()
+    if args.action_scorer:
+        if action_scorer is not None:raise ValueError('Specify only one action scorer')
+        action_scorer=load_scorer(args.action_scorer)
+    gate=None
+    if action_scorer is not None and type(action_scorer) is not NoOpActionScorer:
+        gate=ActionGate(action_scorer,args.action_threshold)
+    action_results={}
     profile=SMALL_SWIMMERS if args.small_swimmers else DEFAULT
     video=args.video.resolve(strict=True)
     dest=args.out.resolve()
@@ -274,12 +292,27 @@ def run(args,cache=None):
                 path=dest/'rois'/key
                 frame_snap=_snapshot_candidate_frames(buf,tr,item)
                 items[key]=item
+                if gate is not None:
+                    # Score in candidate order. Filtered clips consume no external review quota.
+                    meta=_prepare_candidate(frame_snap,tr,item,m,video,path)
+                    sample=ActionSample(meta.parent/'clip.mp4',meta,item['track_id'],item['first_alert_frame'])
+                    result=gate.assess(sample)
+                    action_results[key]=result
+                    write(path/'action.json',result)
+                    if result['status']=='filtered':
+                        decisions[key]=dict(status='action_filtered',calls=[])
+                        continue
                 do_review=args.gemini and review_submitted<args.max_reviews
                 if do_review:review_submitted+=1
-                jobs[key]=reviewer.submit(
-                    _prepare_and_review,frame_snap,tr,item,m,video,path,
-                    do_review,h,args.gemini and not do_review,
-                )
+                if gate is None:
+                    jobs[key]=reviewer.submit(
+                        _prepare_and_review,frame_snap,tr,item,m,video,path,
+                        do_review,h,args.gemini and not do_review,
+                    )
+                elif do_review:
+                    jobs[key]=reviewer.submit(review,item,meta,h)
+                else:
+                    decisions[key]=dict(status='limit' if args.gemini else 'pending',calls=[])
             buf.pop(i-max(4,math.ceil(10*m['fps'])),None)
         begin=clock()
         for pos in range(count):
@@ -315,6 +348,12 @@ def run(args,cache=None):
         alerts=[k for k,v in decisions.items() if v.get('label')=='drowning_suspect'],
         local_s=local,analysis_with_reviews_s=elapsed,wall_with_setup_and_render_s=clock()-start,
         displayed=result['summary']['alert_tracks'])
+    if gate is not None:
+        filtered=sum(v['status']=='filtered' for v in action_results.values())
+        summary['pending']-=filtered
+        summary['action']=dict(scorer=type(gate.scorer).__name__,threshold=gate.threshold,
+            filtered=filtered,errors=sum(v['status']=='error' for v in action_results.values()))
+        write(dest/'action_scores.json',action_results)
     write(dest/'run.json',summary)
     print(json.dumps(summary),flush=True)
     return summary
