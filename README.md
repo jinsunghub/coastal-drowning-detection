@@ -1,5 +1,7 @@
 # 해안 CCTV에서 익수 의심 경보까지
 
+**한국어 | [English](README_EN.md)**
+
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white) ![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white) ![OpenCV](https://img.shields.io/badge/OpenCV-5C3EE8?logo=opencv&logoColor=white) ![RF-DETR](https://img.shields.io/badge/RF--DETR-006B5B) ![YOLO26x](https://img.shields.io/badge/YOLO26x-243B53)
 
 파도에 가려졌던 수영자를 다시 찾았을 때, **같은 사람을 계속 추적하고 그 사람에게 경보를 표시할 수 있을까?** 해안 CCTV에서 사람별 움직임을 추적해 익수 의심 구간을 선별합니다. 기본 설정에서는 로컬에서 후보를 찾고, Gemini 검토를 켜면 후보 구간을 재검토합니다.
