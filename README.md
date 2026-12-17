@@ -13,7 +13,7 @@
 
 **구조 사례 1 · 93번 수영자**　8프레임 동안 탐지가 끊겼지만 9.00초에 같은 ID로 다시 연결했습니다. 위 시간은 분석 결과를 영상에 표시한 위치입니다. [추적 GIF와 Gemini 응답 보기](docs/c1.md)
 
-[실행 방법](docs/setup.md) · [처리 시간 CSV](docs/c1-live.csv) · [26편 검증](docs/regression.md) · [이전 실험](docs/baseline.md) · [자료 출처](NOTICE.md)
+[실행 방법](docs/setup.md) · [처리 시간 CSV](docs/c1-live.csv) · [26편 검증](docs/regression.md) · [확장 실험](docs/step-b.md) · [이전 실험](docs/baseline.md) · [자료 출처](NOTICE.md)
 
 ## 같은 네 영상에서 무엇이 달라졌나
 
