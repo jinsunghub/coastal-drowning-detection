@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Coastal Drowning Detection logo">
+  <defs>
+    <linearGradient id="ocean-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B2545"/>
+      <stop offset="55%" stop-color="#0E5A6F"/>
+      <stop offset="100%" stop-color="#12828A"/>
+    </linearGradient>
+    <clipPath id="badge-clip">
+      <rect x="2" y="2" width="60" height="60" rx="15"/>
+    </clipPath>
+  </defs>
+
+  <!-- Rounded ocean badge -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#ocean-bg)"/>
+
+  <!-- Tracking reticle brackets -->
+  <g fill="none" stroke="#7CE7E1" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 22V16H24"/>
+    <path d="M40 16H46V22"/>
+    <path d="M18 32V38H24"/>
+    <path d="M40 38H46V32"/>
+  </g>
+
+  <!-- Distress beacon pulse & target dot -->
+  <circle cx="32" cy="27" r="9" fill="#FF6B4A" fill-opacity="0.24"/>
+  <circle cx="32" cy="27" r="6.5" fill="none" stroke="#FF6B4A" stroke-opacity="0.65" stroke-width="1.5"/>
+  <circle cx="32" cy="27" r="3.6" fill="#FF6B4A"/>
+
+  <!-- Clipped dual ocean waves -->
+  <g clip-path="url(#badge-clip)">
+    <path d="M0 44 C10 38, 20 50, 32 44 C44 38, 54 50, 64 44 L64 64 L0 64 Z" fill="#64DFDF" fill-opacity="0.38"/>
+    <path d="M0 50 C12 44, 22 55, 34 49 C46 43, 55 53, 64 48 L64 64 L0 64 Z" fill="#FFFFFF" fill-opacity="0.94"/>
+  </g>
+
+  <!-- Subtle inner border -->
+  <rect x="2.5" y="2.5" width="59" height="59" rx="14.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.16"/>
+</svg>
